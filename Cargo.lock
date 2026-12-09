@@ -214,6 +214,7 @@ checksum = "9aa0a35ce526cad28e8487490a9852c420ab24f130587c96a5cb6ba64d9e038d"
 [[package]]
 name = "lahl"
 version = "0.1.0"
+source = "git+https://github.com/kaleidawave/lahl.git?branch=improvements#5886a681e605a6d9ac19448c771891f8044f6517"
 dependencies = [
  "lahl-derive",
 ]
@@ -221,6 +222,7 @@ dependencies = [
 [[package]]
 name = "lahl-derive"
 version = "0.1.0"
+source = "git+https://github.com/kaleidawave/lahl.git?branch=improvements#5886a681e605a6d9ac19448c771891f8044f6517"
 dependencies = [
  "proc-macro2",
  "syraise",

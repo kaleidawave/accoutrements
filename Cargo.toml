@@ -18,8 +18,8 @@ derive_more.features = ["add", "add_assign"]
 flate2 = "1.1.9"
 glob = "0.3.4"
 json-builder-macro = "0.0.3"
-lahl.path = "/Users/benjamin/Projects/Rust/lahl/lahl"
-lahl.version = "0.1.0"
+lahl = { git = "https://github.com/kaleidawave/lahl.git", branch = "improvements", version = "0.1.0" }
+
 multiline-terminal-input = "0.1.0"
 # notify = "8.2.1"
 # notify-debouncer-full = "0.7.0"

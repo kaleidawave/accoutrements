@@ -71,7 +71,7 @@ a
 
 ### Split
 
-Returns the <sup>n</sup> section of a file that is separated by `---`
+Returns the n<sup>th</sup> section of a file that is separated by `---`
 
 ### Slice
 
