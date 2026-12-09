@@ -1,0 +1,35 @@
+[package]
+name = "accoutrements"
+version = "0.0.0"
+edition = "2024"
+# Only releasing binaries on GitHub
+publish = false
+
+[dependencies]
+arboard.default-features = false
+# aho-corasick = "1.1.5"
+arboard.version = "3.7.0"
+codespan-reporting = "0.13.1"
+crossterm.default-features = false
+crossterm.version = "0.29.0"
+derive_more.version = "2.1.1"
+derive_more.features = ["add", "add_assign"]
+# date-utilities = "0.0.4"
+flate2 = "1.1.9"
+glob = "0.3.4"
+json-builder-macro = "0.0.3"
+lahl.path = "/Users/benjamin/Projects/Rust/lahl/lahl"
+lahl.version = "0.1.0"
+multiline-terminal-input = "0.1.0"
+# notify = "8.2.1"
+# notify-debouncer-full = "0.7.0"
+simple-json-parser = { git = "https://github.com/kaleidawave/simple-json-parser.git", branch = "improvements", version = "0.0.5" }
+simple-toml-parser = { git = "https://github.com/kaleidawave/simple-toml-parser.git", branch = "improvements" }
+string-cases = "0.4.0"
+yansi = "1.0.1"
+
+[lints.clippy]
+pedantic = "warn"
+
+[package.metadata.commands]
+test = "spectra test README.md"

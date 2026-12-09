@@ -1,0 +1,110 @@
+name: Check library and publish if `main`
+
+on: [push]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@stable
+
+    - name: Check
+      run: cargo check
+
+    - name: Test
+      run: cargo test
+
+    - name: Lint
+      run: cargo clippy
+
+    - name: Format
+      run: cargo fmt --check
+
+    - name: Test (spectra)
+      run: |
+        cargo install --git https://github.com/kaleidawave/spectra.git --branch runner-selection-and-fixes
+        cargo install --path .
+        spectra test README.md
+
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' }}
+
+    concurrency: publish
+    needs: check
+    permissions: write-all
+    runs-on: ubuntu-latest
+
+    outputs:
+      new-version: ${{ steps.update-version.outputs.new-version }}
+
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: kaleidawave/crates-release@improvements
+        id: update-version
+        with:
+          crates-token: ''
+          version: ${{ secrets.NEXT_VERSION || 'patch' }}
+          publish-crates: false
+
+      - name: Push updated Cargo.toml
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "Release: ${{ steps.update-version.outputs.new-versions-description }}"
+          git push origin ${{ steps.checkout.outputs.ref }}
+
+        # WIP
+      - name: Make GitHub release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release create 'release/${{ steps.update-version.outputs.new-version }}' \
+            -t '${{ steps.update-version.outputs.new-versions-description }}' \
+            --draft
+
+  publish-assets:
+    needs: publish
+    permissions: write-all
+
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+        - os: windows-latest
+          platform-name: x86_64-pc-windows
+          executable-extension: ".exe"
+        - os: ubuntu-latest
+          platform-name: x86_64-unknown-linux
+        - os: macos-latest
+          platform-name: aarch64-apple-darwin
+
+    runs-on: ${{ matrix.os }}
+
+    # Post 0.1.0 could be release
+    env:
+      PROFILE: dev
+      OUT: target/debug
+      REPO_NAME: accoutrements
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build binary
+        run: cargo build --profile ${{ env.PROFILE }}
+        # env:
+          # GITHUB_RUN_DATE: ${{ steps.information.outputs.GITHUB_RUN_DATE }}
+          # GIT_LAST_COMMIT: ${{ steps.information.outputs.GIT_LAST_COMMIT }}
+
+      - name: Publish binary
+        shell: bash
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          FROM='${{ env.OUT }}/${{ env.REPO_NAME }}'
+          TO='${{ env.REPO_NAME }}-${{ matrix.platform-name }}${{ matrix.executable-extension }}'
+          mv $FROM $TO
+          gh release upload 'release/${{ needs.publish.outputs.new-version }}' "$TO" --clobber
