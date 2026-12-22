@@ -8,10 +8,10 @@ A collection of tools that are
 
 ## Features
 
-- Strings: Split, Slice, Cases, Frequency, Debug, Wrap, Choose line, Templates
+- Strings: Split, Slice, [Cases](#change-case), [Frequency](#frequency), Debug, [Wrap](#wrap), Choose line, Templates, [Columns](#columns)
 - Filesystem: Show, Move, Swap, Trash, Create if not exists, Size of
-- Transform: Change CRLF, Zlib, Escape HTML, Hash: md5, sha1, sha2, sha3, Base64, ANSI
-- Run: Run with debug, known scripts
+- Transform: Change CRLF, Zlib, Escape HTML, [Hash: md5, sha1, sha2, sha3](#hashing), [Base64](#base64), ANSI
+- [Run](#run): Run with debug, known scripts
 - Stores: Path aliases, Status
 - Interactive: Port, Annotate, Replace
 
@@ -73,10 +73,20 @@ a
 
 Returns the n<sup>th</sup> section of a file that is separated by `---`
 
+```bash
+> accoutrements lorem-ipsum sentences 1 > private/sentence.txt
+> accoutrements split private/sentence.txt --splitter ' ' --nth 0
+Lorem
+> accoutrements split private/sentence.txt --splitter ' ' --nth 1
+ipsum
+> accoutrements split private/sentence.txt --splitter ' ' --nth 5
+consectetur
+```
+
 ### Slice
 
 ```bash
-> accoutrements slice 1 3 abcdef
+> accoutrements slice abcdef --from 1 --to 3
 bc
 ```
 
@@ -106,12 +116,6 @@ a:       3  |  b:       2  |  c:       1  |
 ### Debug
 
 Prints invisible characters
-
-### Wrap
-
-Wraps input
-
-TODO test
 
 ### Listen TCP
 
@@ -158,28 +162,95 @@ Can be used for input for a program `accoutrements from-editor | program ...`
 This creates a new-line-key-value file `.accoutrements/path-aliases.nlkv` that contains names
 to path mappings. 
 
-This can be used with the following for `a cd *name*` 
+> This can be used with the following for `a cd *name*` 
+> 
+> ```zsh skip
+> a() {
+>     if [ "$1" = "cd" ]; then
+>         # Shift out "cd", pass remaining arguments to the binary to get the target path
+>         local target_dir
+>         target_dir=$(accoutrements pa "${@:2}")
+> 
+>         # If the binary returned a directory, cd into it
+>         if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then
+>             cd "$target_dir"
+>         else
+>             echo "Error: Directory not found"
+>             return 1
+>         fi
+>     else
+>         # Otherwise, pass all arguments straight through to the binary
+>         accoutrements "$@"
+>     fi
+> }
+> ```
 
-```zsh skip
-a() {
-    if [ "$1" = "cd" ]; then
-        # Shift out "cd", pass remaining arguments to the binary to get the target path
-        local target_dir
-        target_dir=$(accoutrements pa "${@:2}")
+### Lorem ipsum
 
-        # If the binary returned a directory, cd into it
-        if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then
-            cd "$target_dir"
-        else
-            echo "Error: Directory not found"
-            return 1
-        fi
-    else
-        # Otherwise, pass all arguments straight through to the binary
-        accoutrements "$@"
-    fi
-}
+```bash
+> accoutrements lorem-ipsum sentences 2
+Lorem ipsum dolor sit amet, consectetur adipiscing elit. Mauris a lobortis nibh
 ```
+
+There are also `words *N*` and `paragraphs *N*` options
+
+### Wrap
+
+```bash
+> accoutrements lorem-ipsum sentences 3 | accoutrements wrap stdin --limit 32
+Lorem ipsum dolor sit amet,
+consectetur adipiscing elit.
+Mauris a lobortis nibh.
+Pellentesque habitant morbi
+tristique senectus et netus et
+malesuada fames ac turpis
+egestas
+```
+
+There is also `--soft`
+
+```bash
+> accoutrements lorem-ipsum sentences 3 | accoutrements wrap stdin --limit 32 --soft
+Lorem ipsum dolor sit amet, consectetur
+adipiscing elit. Mauris a lobortis
+nibh. Pellentesque habitant morbi
+tristique senectus et netus et malesuada
+fames ac turpis egestas
+```
+
+### Columns
+
+```bash
+> accoutrements lorem-ipsum paragraphs 2 > private/paragraphs.txt
+> COL1="$(accoutrements split private/paragraphs.txt --splitter $'\n\n' --nth 0 | accoutrements wrap stdin --limit 32)"
+> COL2="$(accoutrements split private/paragraphs.txt --splitter $'\n\n' --nth 1 | accoutrements wrap stdin --limit 32)"
+> accoutrements columns "$COL1" "$COL2" --divider ' | '
+Lorem ipsum dolor sit amet,     | Ut sit amet lacus et leo congue
+consectetur adipiscing elit.    | pretium. Sed in sagittis ex.
+Mauris a lobortis nibh.         | Aliquam posuere dui vel
+Pellentesque habitant morbi     | tincidunt egestas. Aliquam erat
+tristique senectus et netus et  | volutpat. Donec gravida enim
+malesuada fames ac turpis       | nibh, non vulputate lorem
+egestas. Praesent viverra lorem | blandit a. Etiam tortor tellus,
+sagittis magna sagittis, nec    | blandit non ipsum faucibus,
+tincidunt felis laoreet. Sed    | varius volutpat felis. Proin
+suscipit accumsan lobortis.     | vulputate fermentum iaculis.
+Nulla in elementum turpis.      | Cras et elit et quam lacinia
+Fusce molestie at metus a       | rutrum. Donec placerat
+cursus. Curabitur massa neque,  | consequat ipsum nec fermentum.
+tincidunt nec libero quis,      | Mauris sollicitudin lorem at
+bibendum egestas nulla.         | interdum lobortis. Aenean vitae
+Vestibulum ut gravida leo, eu   | justo sagittis, vehicula nunc
+fringilla enim. Nunc            | at, congue tellus. Aliquam
+condimentum id quam ac          | rhoncus et eros id porta.
+ultricies. Donec bibendum nibh  |
+nec neque ultricies             |
+sollicitudin. Nunc justo orci,  |
+laoreet eu diam eget, interdum  |
+porta nisi.                     |
+```
+
+> TODO tidy
 
 ### Status
 
@@ -198,6 +269,14 @@ Interactive item replacement within a file
 ### Copy and paste
 
 Clipboard operations
+
+```bash skip
+> accoutrements copy xyz
+> accoutrements paste
+xyz
+```
+
+> Equivalent to `pbcopy` and `pbpaste`. This command is cross platform
 
 ### Expand
 
@@ -238,6 +317,11 @@ Picks a random (non-empty) line from some file
 ### Sleep
 
 Sleep for some time
+
+```bash skip
+> accoutrements sleep 3
+Running for 3 seconds
+```
 
 ### Compress
 

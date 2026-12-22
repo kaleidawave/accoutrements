@@ -3,7 +3,7 @@ use std::io::BufReader;
 use std::io::Read;
 use std::io::{self, IsTerminal, read_to_string};
 
-use accoutrements::arguments::FileSelfOrStdin;
+use accoutrements::arguments::{FileSelfOrStdin, FileStdoutStderrOrClipboard};
 
 use lahl::FromArgs;
 use std::path::PathBuf;
@@ -11,11 +11,28 @@ use std::path::PathBuf;
 /// A collection of tools
 #[derive(FromArgs, Debug)]
 pub enum Accoutrements {
+	Env,
+	#[lahl(alias = "pwd")]
+	PrintWorkingDirectory,
 	// Strings
-	/// Split input by `---`
-	Split(usize, FileSelfOrStdin),
-	/// Slice string by start and end
-	Slice(usize, usize, FileSelfOrStdin),
+	/// Split
+	Split {
+		#[lahl(positional)]
+		content: FileSelfOrStdin,
+		/// defaults to `---`
+		splitter: Option<String>,
+		/// the nth slice
+		nth: usize,
+	},
+	/// Slice string by start and end (byte-range)
+	Slice {
+		#[lahl(positional)]
+		content: FileSelfOrStdin,
+		#[lahl(alias = "--from")]
+		start: usize,
+		#[lahl(alias = "--to")]
+		end: usize,
+	},
 	/// Slice string by start and end
 	ChangeCase {
 		#[lahl(positional)]
@@ -39,8 +56,17 @@ pub enum Accoutrements {
 		#[lahl(positional)]
 		input: FileSelfOrStdin,
 		limit: usize,
-		// TODO
-		// soft: bool
+		// if true breaks after the line overflows. aka not hard
+		soft: bool,
+	},
+
+	// TODO could we have more than one input?
+	Columns {
+		#[lahl(positional)]
+		input1: FileSelfOrStdin,
+		#[lahl(positional)]
+		input2: FileSelfOrStdin,
+		divider: Option<String>,
 	},
 
 	ListenTCP {
@@ -83,6 +109,8 @@ pub enum Accoutrements {
 	/// A key-path store containing status of directories
 	Status(Status),
 
+	IsTTY,
+
 	// Interactive
 	/// Interactivly generate `out` by line-by-line based on lines of `in`
 	Port {
@@ -101,6 +129,11 @@ pub enum Accoutrements {
 		/// `abc -> 123` and `123 -> abc`
 		swap: Option<(String, String)>,
 		// skip_confirm: bool,
+	},
+	/// Transform
+	Transform {
+		#[lahl(positional)]
+		input: FileSelfOrStdin,
 	},
 
 	// Clipboard
@@ -135,7 +168,7 @@ pub enum Accoutrements {
 	Bin(PathBuf),
 
 	/// WIP
-	Write(PathBuf, String),
+	Write(FileStdoutStderrOrClipboard, String),
 	/// WIP
 	Exists(PathBuf),
 
@@ -255,6 +288,7 @@ pub enum Accoutrements {
 		#[lahl(positional)]
 		others: lahl::collections::TrailingArguments,
 	},
+	LoremIpsum(accoutrements::generate::Request),
 }
 
 #[derive(FromArgs, Debug)]
@@ -314,24 +348,87 @@ fn main() {
 		}
 	};
 	match arg {
+		Accoutrements::PrintWorkingDirectory => {
+			let path = std::env::current_dir().unwrap();
+			print(path.display());
+		}
+		Accoutrements::Env => {
+			for (key, value) in std::env::vars() {
+				println!("{key}: {value}");
+			}
+		}
+		Accoutrements::Columns {
+			input1,
+			input2,
+			divider,
+		} => {
+			let (input1, input2): (String, String) = (input1.0, input2.0);
+			let divider: &str = divider.as_deref().unwrap_or(" ");
+			let max = input1
+				.lines()
+				.map(|line| line.len())
+				.max()
+				.unwrap_or_default();
+			let (mut lines1, mut lines2) = (input1.lines(), input2.lines());
+			loop {
+				let (line1, line2) = (lines1.next(), lines2.next());
+				if line1.is_none() && line2.is_none() {
+					break;
+				}
+				let divider = if line2.is_none() {
+					divider.trim_end()
+				} else {
+					divider
+				};
+				let (line1, line2) = (line1.unwrap_or_default(), line2.unwrap_or_default());
+				let whitespace = pad_whitespace(max - line1.len()).unwrap();
+				println!("{line1}{whitespace}{divider}{line2}");
+			}
+		}
+		Accoutrements::Transform { input } => {
+			let out = accoutrements::transform::transform(input.0.as_bytes());
+			print(out);
+		}
+		Accoutrements::LoremIpsum(request) => {
+			let out = accoutrements::generate::lorem_ipsum(request);
+			print(out);
+		}
+		Accoutrements::IsTTY => {
+			if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+				print("in terminal");
+			} else {
+				print("NOT in terminal");
+			}
+		}
 		Accoutrements::Exists(path) => {
 			if path.exists() {
-				println!("{path:?} exists");
+				print(format_args!("{path:?} exists"));
 			} else {
-				println!("{path:?} does not exist");
+				print(format_args!("{path:?} does not exist"));
 			}
 		}
-		Accoutrements::Write(path, content) => {
-			if let Some(parent) = path.parent() {
-				std::fs::create_dir_all(parent).unwrap();
+		Accoutrements::Write(destination, content) => match destination {
+			FileStdoutStderrOrClipboard::File(path) => {
+				if let Some(parent) = path.parent() {
+					std::fs::create_dir_all(parent).unwrap();
+				}
+				std::fs::write(path, content).unwrap();
 			}
-			std::fs::write(path, content).unwrap();
-		}
+			FileStdoutStderrOrClipboard::Clipboard => {
+				accoutrements::clipboard::set(&content).unwrap();
+			}
+			FileStdoutStderrOrClipboard::Stdout => {
+				println!("{content}");
+			}
+			FileStdoutStderrOrClipboard::Stderr => {
+				eprintln!("{content}");
+			}
+		},
 		Accoutrements::Encode { form, input } => {
 			let content: String = input.0;
 			match form {
 				Encoding::Base64 => {
-					let out = accoutrements::encode::base64::encode(&content);
+					let out = accoutrements::encode::base64::encode(content.as_bytes());
 					print(&out);
 				}
 			}
@@ -396,13 +493,16 @@ fn main() {
 				println!("{point:x} {chr:?}");
 			}
 		}
-		Accoutrements::Split(idx, content) => {
+		Accoutrements::Split {
+			content,
+			splitter,
+			nth,
+		} => {
 			let content: String = content.0;
 
-			// TODO from args
-			let args = "---";
-			let mut split = content.split(args);
-			let content = split.nth(idx).unwrap();
+			let splitter = splitter.as_deref().unwrap_or("---");
+			let mut split = content.split(splitter);
+			let content = split.nth(nth).unwrap();
 			print(content);
 		}
 		Accoutrements::Debug(path) => {
@@ -413,9 +513,9 @@ fn main() {
 				println!("{line:?}");
 			}
 		}
-		Accoutrements::Wrap { input, limit } => {
+		Accoutrements::Wrap { input, limit, soft } => {
 			let content: String = input.0;
-			let lines = accoutrements::wrap::wrap(&content, limit);
+			let lines = accoutrements::wrap::wrap(&content, limit, soft);
 			for line in lines {
 				println!("{line}");
 			}
@@ -468,49 +568,56 @@ fn main() {
 			eprintln!("\u{1b}[2mmoved {path1:?} to {path2:?}\u{1b}[0m");
 		}
 		Accoutrements::Status(status) => {
-			let path = std::env::home_dir().unwrap().join(".accoutrements");
-			let _ = std::fs::create_dir_all(&path);
-			let path = path.join("path-status.nlkv");
-			let store = accoutrements::nlkv::NewLineKeyValueFile::open(path);
+			let path = get_config("PATH_STATUS", "path-status.nlkv");
+			let mut store = accoutrements::nlkv::NewLineKeyValueFile::open(path).unwrap();
+			let current = std::env::current_dir().unwrap();
+			let current_name = current.display().to_string();
+			eprintln!("Currently in {current_name:?}");
 			match status {
 				Status::Append(value) => {
-					let current = std::env::current_dir().unwrap();
-					let name = current.display().to_string();
-
-					store.modify(&name, |existing| {
-						if existing.is_empty() {
-							value
-						} else {
-							format!("{existing}. {value}")
-						}
-					});
+					let new = store
+						.modify(&current_name, |existing| {
+							if existing.is_empty() {
+								value
+							} else {
+								format!("{existing}. {value}")
+							}
+						})
+						.unwrap();
+					println!(
+						"Updated \u{1b}[31m{current_name:?}\u{1b}[0m to \u{1b}[34m{new}\u{1b}[0m"
+					);
 				}
 				Status::Set(value) => {
-					let current = std::env::current_dir().unwrap();
-					let name = current.display().to_string();
-
-					let existing = store.set(&name, &value);
-
+					let existing = store.set(&current_name, &value).unwrap();
 					if let Some(existing) = existing {
-						println!("updated {name:?} from {existing:?} to {value:?}");
+						println!(
+							"Updated \u{1b}[31m{current_name:?}\u{1b}[0m from \u{1b}[34m{existing}\u{1b}[0m to \u{1b}[34m{value}\u{1b}[0m"
+						);
+					} else {
+						eprintln!(
+							"Set \u{1b}[31m{current_name:?}\u{1b}[0m to \u{1b}[34m{value}\u{1b}[0m"
+						);
 					}
 				}
 				Status::List => {
-					store.list(|key, value| {
+					for (key, value) in store.list() {
 						println!("\u{1b}[31m{key}\u{1b}[0m -> \u{1b}[34m{value}\u{1b}[0m");
-					});
+					}
 				}
 				Status::Get => {
-					let current = std::env::current_dir().unwrap();
+					let mut found = false;
 					for path in current.ancestors() {
 						let name = path.display().to_string();
 						let out = store.get(&name);
-						if let Some(name) = out {
-							print(name);
-							return;
+						if let Some(out) = out {
+							println!("\u{1b}[31m{name}\u{1b}[0m -> \u{1b}[34m{out}\u{1b}[0m");
+							found = true;
 						}
 					}
-					print(format_args!("no matching status in {current:?}"));
+					if !found {
+						print(format_args!("no matching status in {current:?}"));
+					}
 				}
 			}
 		}
@@ -544,7 +651,11 @@ fn main() {
 			};
 			print(&out);
 		}
-		Accoutrements::Slice(start, end, content) => {
+		Accoutrements::Slice {
+			content,
+			start,
+			end,
+		} => {
 			let content: String = content.0;
 
 			if start >= content.len() {
@@ -675,10 +786,13 @@ fn main() {
 			use std::thread::sleep;
 			use std::time::Duration;
 
+			if seconds == 0 {
+				panic!();
+			}
+
 			let stdout = stdout();
 			if stdout.is_terminal() {
 				println!("Running\x1b[?25l"); // needed because the first is cleared
-				sleep(Duration::from_secs(1));
 				for i in 1..=seconds {
 					let s = if i == 1 { "" } else { "s" };
 					println!("\x1b[F\x1b[KRunning for {i} second{s}");
@@ -695,7 +809,8 @@ fn main() {
 			ascii,
 		} => {
 			let file = std::fs::read(path).unwrap();
-			for row in file.chunks(4) {
+			let width = 8;
+			for row in file.chunks(width) {
 				for byte in row {
 					if reverse {
 						let byte = accoutrements::binary::reverse_byte(*byte);
@@ -705,10 +820,25 @@ fn main() {
 					}
 				}
 				if ascii {
-					print!("{}| ", pad_whitespace(9 * (4 - row.len())).unwrap());
+					print!("{}| ", pad_whitespace(9 * (width - row.len())).unwrap());
 					for byte in row {
-						let char = char::from_u32(u32::from(*byte)).unwrap_or('?');
-						print!("{char}");
+						match byte {
+							b'\n' => {
+								print!("\u{1b}[2mn\u{1b}[0m");
+							}
+							b'\r' => {
+								print!("\u{1b}[2mr\u{1b}[0m");
+							}
+							b'\0' => {
+								print!("\u{1b}[2m0\u{1b}[0m");
+							}
+							b' '..=b'~' => {
+								print!("{}", *byte as char);
+							}
+							_ => {
+								print!("\u{1b}[31m?\u{1b}[0m");
+							}
+						}
 					}
 				}
 				println!();
@@ -789,10 +919,8 @@ fn main() {
 			std::fs::rename("accoutrements-temp-swap", &path2).unwrap();
 		}
 		Accoutrements::PathAlias(pa) => {
-			let path = std::env::home_dir().unwrap().join(".accoutrements");
-			let _ = std::fs::create_dir_all(&path);
-			let path = path.join("path-aliases.nlkv");
-			let store = accoutrements::nlkv::NewLineKeyValueFile::open(path);
+			let path = get_config("PATH_ALIASES", "path-aliases.nlkv");
+			let mut store = accoutrements::nlkv::NewLineKeyValueFile::open(path).unwrap();
 
 			match pa {
 				PathAlias::Add(name, path) => {
@@ -803,7 +931,7 @@ fn main() {
 					};
 					let resolved_path_string: String = resolved_path.display().to_string();
 
-					let existing = store.set(&name, &resolved_path_string);
+					let existing = store.set(&name, &resolved_path_string).unwrap();
 
 					if let Some(existing) = existing {
 						if existing == resolved_path_string {
@@ -816,9 +944,9 @@ fn main() {
 					}
 				}
 				PathAlias::List => {
-					store.list(|key, value| {
+					for (key, value) in store.list() {
 						println!("\u{1b}[31m{key}\u{1b}[0m -> \u{1b}[34m{value}\u{1b}[0m");
-					});
+					}
 				}
 				PathAlias::Get(name) => {
 					let out = store.get(&name);
@@ -1040,9 +1168,11 @@ fn main() {
 		Accoutrements::Closest { on, others } => {
 			let mut others = others.into_iter();
 			let mut cur = others.next().expect("no first");
-			let mut lowest = accoutrements::distance::levenshtein_distance(&on, &cur);
+			let mut lowest =
+				accoutrements::distance::levenshtein_distance(on.as_bytes(), cur.as_bytes());
 			for other in others {
-				let value = accoutrements::distance::levenshtein_distance(&on, &other);
+				let value =
+					accoutrements::distance::levenshtein_distance(on.as_bytes(), other.as_bytes());
 				if value < lowest {
 					lowest = value;
 					cur = other;
@@ -1050,6 +1180,16 @@ fn main() {
 			}
 			print(&cur);
 		}
+	}
+}
+
+#[must_use]
+pub fn get_config(name: &str, file: &str) -> PathBuf {
+	if let Ok(env_path) = std::env::var(name) {
+		PathBuf::from(env_path)
+	} else {
+		let dot_accoutrements = std::env::home_dir().unwrap().join(".accoutrements");
+		dot_accoutrements.join(file)
 	}
 }
 

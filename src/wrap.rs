@@ -1,6 +1,7 @@
 pub struct Wrap<'a> {
 	on: &'a str,
 	limit: usize,
+	soft: bool,
 }
 
 impl<'a> Iterator for Wrap<'a> {
@@ -12,13 +13,22 @@ impl<'a> Iterator for Wrap<'a> {
 		}
 		let mut row_acc = 0;
 		for part in self.on.split(' ') {
-			row_acc += part.len();
-			if row_acc >= self.limit {
-				let slice = &self.on[..row_acc];
-				self.on = &self.on[row_acc + 1..];
+			// extra condition for preventing infinite loops
+			let should_break: bool =
+				row_acc + part.len() >= self.limit && !(part.len() >= self.limit);
+			if should_break {
+				if self.soft {
+					row_acc += part.len();
+				} else {
+					row_acc -= 1;
+				}
+				let (slice, after) = &self.on.split_at(row_acc);
+				// Sometimes may not end in `' '`
+				self.on = after.strip_prefix(' ').unwrap_or(after);
 				return Some(slice);
 			}
-			row_acc += 1;
+			// +1 for count space
+			row_acc += part.len() + 1;
 		}
 		let slice = self.on;
 		self.on = "";
@@ -26,38 +36,53 @@ impl<'a> Iterator for Wrap<'a> {
 	}
 }
 
-pub fn wrap(on: &str, limit: usize) -> impl Iterator<Item = &str> {
-	Wrap { on, limit }
-}
-
-pub fn join<'a>(mut item: impl Iterator<Item = &'a str>) -> String {
-	let first: &str = item.next().unwrap_or_default();
-	let mut buf: String = first.to_owned();
-	for part in item {
-		buf.push('\n');
-		buf.push_str(part);
-	}
-	buf
+pub fn wrap(on: &str, limit: usize, soft: bool) -> impl Iterator<Item = &str> {
+	Wrap { on, limit, soft }
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{join, wrap};
+	use super::wrap;
+	use crate::join;
+
+	static LOREM_IPSUM: &str = &include_str!("../include/lorem_ipsum.txt");
 
 	#[test]
-	fn wrap_test() {
-		let content = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Morbi fringilla quis augue quis suscipit. Aenean et volutpat tortor, ac rhoncus quam. Aliquam hendrerit leo at urna imperdiet, et imperdiet massa scelerisque.";
-		let wrapped = join(wrap(&content, 32));
+	fn wrap_hard() {
+		let wrapped = join(wrap(&LOREM_IPSUM[..173], 32, false), "\n");
+		assert_eq!(
+			wrapped,
+			"
+Lorem ipsum dolor sit amet,
+consectetur adipiscing elit.
+Mauris a lobortis nibh.
+Pellentesque habitant morbi
+tristique senectus et netus et
+malesuada fames ac turpis
+egestas"
+				.trim()
+		);
+		for line in wrapped.lines() {
+			assert!(line.len() < 32);
+		}
+	}
+
+	#[test]
+	fn wrap_soft() {
+		let wrapped = join(wrap(&LOREM_IPSUM[..173], 32, true), "\n");
 		assert_eq!(
 			wrapped,
 			"
 Lorem ipsum dolor sit amet, consectetur
-adipiscing elit. Morbi fringilla
-quis augue quis suscipit. Aenean
-et volutpat tortor, ac rhoncus quam.
-Aliquam hendrerit leo at urna imperdiet,
-et imperdiet massa scelerisque."
-				.trim()
+adipiscing elit. Mauris a lobortis
+nibh. Pellentesque habitant morbi
+tristique senectus et netus et malesuada
+fames ac turpis egestas
+"
+			.trim()
 		);
+
+		// Some lines can overflow the limit
+		assert!(wrapped.lines().any(|line| line.len() > 32));
 	}
 }

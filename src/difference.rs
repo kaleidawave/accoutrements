@@ -1,46 +1,13 @@
 //! Based on <https://docs.rs/diff/latest/src/diff/lib.rs.html>
 
+use crate::matrix::Vec2;
+
 /// A fragment of a computed diff.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
 	New,
 	Same,
 	Removed,
-}
-
-/// Two dimensional array.
-/// Reuses allocation
-/// TODO individual fields
-struct Vec2<T> {
-	len: [usize; 2],
-	data: Vec<T>,
-}
-
-impl<T> Vec2<T> {
-	#[inline]
-	fn new(value: T, len: [usize; 2]) -> Self
-	where
-		T: Clone,
-	{
-		Vec2 {
-			len,
-			data: vec![value; len[0] * len[1]],
-		}
-	}
-
-	#[inline]
-	fn get(&self, index: [usize; 2]) -> &T {
-		debug_assert!(index[0] < self.len[0]);
-		debug_assert!(index[1] < self.len[1]);
-		&self.data[index[0] * self.len[1] + index[1]]
-	}
-
-	#[inline]
-	fn set(&mut self, index: [usize; 2], value: T) {
-		debug_assert!(index[0] < self.len[0]);
-		debug_assert!(index[1] < self.len[1]);
-		self.data[index[0] * self.len[1] + index[1]] = value;
-	}
 }
 
 struct SliceReverseWindowBuilder<'a, T> {
@@ -126,8 +93,8 @@ where
 	// Differences
 	{
 		let start = diff.len();
-		let mut i = table.len[0] - 1;
-		let mut j = table.len[1] - 1;
+		let mut i = table.len()[0] - 1;
+		let mut j = table.len()[1] - 1;
 		let left = left_trailing;
 		let right = right_trailing;
 

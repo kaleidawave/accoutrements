@@ -4,7 +4,7 @@
 	clippy::tabs_in_doc_comments
 )]
 
-// TODO some functions could use `Wrapping` but `rotate_left` unstable + fine for now
+//! TODO `Wrapping` integers could be used but `rotate_left` unstable + fine for now
 
 /// The [`MD5` function](https://en.wikipedia.org/wiki/MD5)
 ///
@@ -36,10 +36,7 @@ pub fn md5(mut input: impl std::io::Read) -> std::io::Result<Box<[u8; 16]>> {
 		6, 10, 15, 21,  6, 10, 15, 21,  6, 10, 15, 21,  6, 10, 15, 21,
 	];
 
-	// for i from 0 to 63 do
-	// K[i] := floor(232 × abs(sin(i + 1)))
-	// end for
-
+	// constants from: `for i from 0 to 63 do K[i] := floor(232 × abs(sin(i + 1))) end for`
 	#[rustfmt::skip]
 	let k: [u32; 64] = [
 		0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
@@ -119,15 +116,14 @@ pub fn md5(mut input: impl std::io::Read) -> std::io::Result<Box<[u8; 16]>> {
 				_ => (c ^ (b | !d), (7 * i) % 16),
 			};
 
-			let mut temp = f;
-			temp = temp.wrapping_add(a);
-			temp = temp.wrapping_add(k[i]);
-			temp = temp.wrapping_add(chunk[g]);
-			let f = temp;
+			let temp = f.wrapping_add(a);
+			let temp = temp.wrapping_add(k[i]);
+			let temp = temp.wrapping_add(chunk[g]);
+
 			a = d;
 			d = c;
 			c = b;
-			b = b.wrapping_add(f.rotate_left(s[i]));
+			b = b.wrapping_add(temp.rotate_left(s[i]));
 		}
 
 		a0 = a0.wrapping_add(a);
@@ -142,10 +138,6 @@ pub fn md5(mut input: impl std::io::Read) -> std::io::Result<Box<[u8; 16]>> {
 
 	let source: [u32; 4] = [a0, b0, c0, d0];
 	let mut out = [0u8; 16];
-
-	// TODO
-	// ( 0 ≤ i ≤ 15): F := D xor (B and (C xor D))
-	// (16 ≤ i ≤ 31): F := C xor (D and (B xor C))
 
 	// Split the result array into mutable 4-byte chunks and zip with the u32s
 	for (chunk, hi) in out.as_chunks_mut::<4>().0.iter_mut().zip(source.iter()) {
@@ -279,16 +271,6 @@ pub fn sha1_160(mut input: impl std::io::Read) -> std::io::Result<Box<[u8; 20]>>
 	Ok(Box::new(out))
 }
 
-fn _to_hex(bytes: &[u8]) -> String {
-	use std::fmt::Write;
-
-	let mut buf = String::new();
-	for byte in bytes {
-		let _ = write!(&mut buf, "{byte:02x}");
-	}
-	buf
-}
-
 /// The [`SHA-2` function](https://en.wikipedia.org/wiki/SHA-2)
 ///
 /// ```rust
@@ -399,11 +381,11 @@ pub fn sha2_256(mut input: impl std::io::Read) -> std::io::Result<Box<[u8; 32]>>
 		for i in 0..chunk.len() {
 			let s1 = (e.rotate_right(6)) ^ (e.rotate_right(11)) ^ (e.rotate_right(25));
 			let ch = (e & f) ^ ((!e) & g);
-			let temp1 = h
-				.wrapping_add(s1)
-				.wrapping_add(ch)
-				.wrapping_add(k[i])
-				.wrapping_add(chunk[i]);
+			let temp1 = h.wrapping_add(s1);
+			let temp1 = temp1.wrapping_add(ch);
+			let temp1 = temp1.wrapping_add(k[i]);
+			let temp1 = temp1.wrapping_add(chunk[i]);
+
 			let s0 = (a.rotate_right(2)) ^ (a.rotate_right(13)) ^ (a.rotate_right(22));
 			let maj = (a & b) ^ (a & c) ^ (b & c);
 			let temp2 = s0.wrapping_add(maj);
@@ -499,23 +481,16 @@ fn keccak<const B: usize>(
 			}
 
 			// ι
-			// TODO tidy up
 			for j in 0..7 {
-				fn lfsr86540(lfsr: &mut u8) -> bool {
-					let result = ((*lfsr) & 0x01) != 0;
-					if (*lfsr & 0x80) != 0 {
-						// Primitive polynomial over gf(2): x^8 + x^6 + x^5 + x^4 + 1
-						*lfsr = (*lfsr << 1) ^ 0x71;
-					} else {
-						*lfsr <<= 1;
-					}
-					result
-				}
-
-				let bit_position: u8 = (1 << j) - 1; // (2^j) - 1
-
-				if lfsr86540(&mut r) {
+				if r & 0x01 != 0 {
+					let bit_position: u8 = (1 << j) - 1; // (2^j) - 1
 					lanes[0][0] ^= 1 << bit_position;
+				}
+				if r & 0x80 != 0 {
+					// Primitive polynomial over gf(2): x^8 + x^6 + x^5 + x^4 + 1
+					r = (r << 1) ^ 0x71;
+				} else {
+					r <<= 1;
 				}
 			}
 		}
@@ -548,7 +523,7 @@ fn keccak<const B: usize>(
 
 	state[block_size] ^= delimited_suffix;
 
-	if ((delimited_suffix & 0x80) != 0) && block_size == (rate_in_bytes - 1) {
+	if delimited_suffix & 0x80 != 0 && block_size == (rate_in_bytes - 1) {
 		keccak_f1600(&mut state);
 	}
 
@@ -573,30 +548,30 @@ fn keccak<const B: usize>(
 
 /// ```rust
 /// assert_eq!(
-/// sha3(""),
-/// "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
+/// 	sha3(""),
+/// 	"a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
 /// );
 /// assert_eq!(
-/// sha3("abc"),
-/// "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
+/// 	sha3("abc"),
+/// 	"3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
 /// );
 /// assert_eq!(
-/// sha3("The quick brown fox jumps over the lazy dog"),
-/// "69070dda01975c8c120c3aada1b282394e7f032fa9cf32f4cb2259a0897dfc04"
+/// 	sha3("The quick brown fox jumps over the lazy dog"),
+/// 	"69070dda01975c8c120c3aada1b282394e7f032fa9cf32f4cb2259a0897dfc04"
 /// );
 ///
 /// fn sha3(on: &str) -> String {
-/// to_hex(&*accoutrements::hash::sha3_256(on.as_bytes()).unwrap())
+/// 	to_hex(&*accoutrements::hash::sha3_256(on.as_bytes()).unwrap())
 /// }
 ///
 /// fn to_hex(bytes: &[u8]) -> String {
-/// use std::fmt::Write;
+/// 	use std::fmt::Write;
 ///
-/// let mut buf = String::new();
-/// for byte in bytes {
-/// let _ = write!(&mut buf, "{byte:02x}");
-/// }
-/// buf
+/// 	let mut buf = String::new();
+/// 	for byte in bytes {
+/// 		let _ = write!(&mut buf, "{byte:02x}");
+/// 	}
+/// 	buf
 /// }
 /// ```
 pub fn sha3_256(input: impl std::io::Read) -> std::io::Result<Box<[u8; 32]>> {

@@ -1,21 +1,21 @@
 pub mod base64 {
 	/// ```rust
 	/// use accoutrements::encode::base64::encode;
-	/// assert_eq!(encode("Many hands make light work."), "TWFueSBoYW5kcyBtYWtlIGxpZ2h0IHdvcmsu");
-	/// assert_eq!(encode(""), "");
-	/// assert_eq!(encode("M"), "TQ==");
-	/// assert_eq!(encode("Ma"), "TWE=");
-	/// assert_eq!(encode("Man"), "TWFu");
-	/// assert_eq!(encode("Many"), "TWFueQ==");
+	/// assert_eq!(encode(b"Many hands make light work."), "TWFueSBoYW5kcyBtYWtlIGxpZ2h0IHdvcmsu");
+	/// assert_eq!(encode(b""), "");
+	/// assert_eq!(encode(b"M"), "TQ==");
+	/// assert_eq!(encode(b"Ma"), "TWE=");
+	/// assert_eq!(encode(b"Man"), "TWFu");
+	/// assert_eq!(encode(b"Many"), "TWFueQ==");
 	/// ```
 	#[must_use]
-	pub fn encode(input: &str) -> String {
+	pub fn encode(input: &[u8]) -> String {
 		static ALPHABET: &[u8] =
 			b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 		let mut buf = String::new();
 		let mut acc: u8 = 0;
-		for (idx, byte) in input.bytes().enumerate() {
+		for (idx, byte) in input.iter().copied().enumerate() {
 			let offset = idx % 3;
 			// AAAAAAAABBBBBBBBCCCCCCCC idx
 			// aaaaaabbbbbbccccccdddddd

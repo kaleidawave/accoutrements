@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
 use std::time::Instant;
@@ -10,13 +11,21 @@ pub struct Run {
 	timings: bool,
 	#[allow(unused)]
 	exit_code: bool,
-	before: Option<String>,
-	after: Option<String>,
+	// before: Option<String>,
+	// after: Option<String>,
 	discern_stdin_stdout: bool,
-	strip_lines_beginning_with: Option<String>,
+	// strip_lines_beginning_with: Option<String>,
+	/// Change the current dir
+	r#in: Option<PathBuf>,
 	/// parameters. WIP
 	/// split with ' '
 	parameter: lahl::collections::Pairings,
+	/// WIP
+	#[lahl(alias = "--env")]
+	environment_variable: lahl::collections::Pairings,
+
+	#[lahl(alias = "--no-envs")]
+	clean_environment: bool,
 
 	#[lahl(unknown_or_after_dash_dash)]
 	command_and_args: lahl::collections::TrailingArguments,
@@ -165,12 +174,13 @@ pub fn run(mut options: Run) {
 				.map(|(k, v)| (k.to_owned(), v.split(' ').collect::<Vec<_>>())),
 		);
 		let mut run_options = Options {
-			before: options.before,
-			after: options.after,
 			discern_stdin_stdout: options.discern_stdin_stdout,
 			timings: options.timings,
-			strip_lines_beginning_with: options.strip_lines_beginning_with,
+			// Set in loop below
 			parameter_arguments: Vec::new(),
+			environment_variables: options.environment_variable.0,
+			r#in: options.r#in,
+			clean_environment: options.clean_environment,
 		};
 		for arguments in parameters {
 			run_options.parameter_arguments = arguments;
@@ -180,12 +190,12 @@ pub fn run(mut options: Run) {
 	}
 
 	let run_options = Options {
-		before: options.before,
-		after: options.after,
 		discern_stdin_stdout: options.discern_stdin_stdout,
 		timings: options.timings,
-		strip_lines_beginning_with: options.strip_lines_beginning_with,
 		parameter_arguments: Vec::new(),
+		environment_variables: options.environment_variable.0,
+		r#in: options.r#in,
+		clean_environment: options.clean_environment,
 	};
 
 	if options.r#loop {
@@ -217,12 +227,16 @@ pub fn run(mut options: Run) {
 
 /// TODO loop, `strip_lines`, stderr -> stdout etc
 pub struct Options<'a> {
-	pub before: Option<String>,
-	pub after: Option<String>,
+	// pub before: Option<String>,
+	// pub after: Option<String>,
 	pub discern_stdin_stdout: bool,
 	pub timings: bool,
-	pub strip_lines_beginning_with: Option<String>,
+	// pub strip_lines_beginning_with: Option<String>,
+	pub r#in: Option<PathBuf>,
+	/// used for interpolating the final values
 	pub parameter_arguments: Vec<(String, &'a str)>,
+	pub environment_variables: Vec<(String, String)>,
+	pub clean_environment: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
@@ -240,6 +254,22 @@ pub enum ProcessNotification {
 pub fn run_debug(command: &str, args: &[String], options: &Options) {
 	let name: String = command.to_owned();
 	let mut command = Command::new(&name);
+	if let Some(ref current_dir) = options.r#in {
+		command.current_dir(current_dir);
+	}
+
+	if options.clean_environment {
+		command.env_clear();
+	}
+
+	for (key, value) in &options.environment_variables {
+		if value == "unset" {
+			// WIP, what happens if we want actually want a `unset` value?
+			command.env_remove(key);
+		} else {
+			command.env(key, value);
+		}
+	}
 
 	if options.parameter_arguments.is_empty() {
 		command.args(args);
@@ -260,10 +290,10 @@ pub fn run_debug(command: &str, args: &[String], options: &Options) {
 		}
 	}
 
-	let collect_stdin_stdout = options.discern_stdin_stdout
-		|| options.before.is_some()
-		|| options.after.is_some()
-		|| options.strip_lines_beginning_with.is_some();
+	let collect_stdin_stdout = options.discern_stdin_stdout;
+	// || options.before.is_some()
+	// || options.after.is_some()
+	// || options.strip_lines_beginning_with.is_some();
 
 	if collect_stdin_stdout {
 		command.stdout(Stdio::piped());
@@ -335,30 +365,30 @@ pub fn run_debug(command: &str, args: &[String], options: &Options) {
 		let result = result.unwrap();
 		let code = result.code().unwrap();
 
-		if let Some(ref after) = options.after {
-			let mut found = false;
-			for (channel, message) in messages {
-				if message == *after {
-					found = true;
-				} else if found {
-					println!("{channel:?}: {message}");
-				}
-			}
-		} else if let Some(ref before) = options.before {
-			for (channel, message) in messages {
-				if message == *before {
-					break;
-				}
+		// if let Some(ref after) = options.after {
+		// 	let mut found = false;
+		// 	for (channel, message) in messages {
+		// 		if message == *after {
+		// 			found = true;
+		// 		} else if found {
+		// 			println!("{channel:?}: {message}");
+		// 		}
+		// 	}
+		// } else if let Some(ref before) = options.before {
+		// 	for (channel, message) in messages {
+		// 		if message == *before {
+		// 			break;
+		// 		}
+		// 		println!("{channel:?}: {message}");
+		// 	}
+		// } else {
+		// }
+		for (channel, message) in messages {
+			if options.discern_stdin_stdout {
 				println!("{channel:?}: {message}");
-			}
-		} else {
-			for (channel, message) in messages {
-				if options.discern_stdin_stdout {
-					println!("{channel:?}: {message}");
-				} else {
-					// TODO --only-stdout --only-stdin --stdin-to-stdout etc
-					print!("{message}");
-				}
+			} else {
+				// TODO --only-stdout --only-stdin --stdin-to-stdout etc
+				print!("{message}");
 			}
 		}
 
@@ -369,7 +399,10 @@ pub fn run_debug(command: &str, args: &[String], options: &Options) {
 		eprintln!();
 	} else {
 		let start = options.timings.then(Instant::now);
-		let mut child = command.spawn().unwrap();
+		let Ok(mut child) = command.spawn() else {
+			eprintln!("Could not find {name:?}");
+			return;
+		};
 		let result = child.wait();
 		let duration = start.as_ref().map(Instant::elapsed);
 		let code = result.unwrap();
@@ -437,13 +470,12 @@ pub mod utilities {
 	/// ```
 	pub struct ArgumentIter<'a> {
 		on: &'a str,
-		idx: usize,
 	}
 
 	impl<'a> ArgumentIter<'a> {
 		#[must_use]
 		pub fn new(on: &'a str) -> Self {
-			Self { on, idx: 0 }
+			Self { on: on.trim() }
 		}
 	}
 
@@ -451,13 +483,10 @@ pub mod utilities {
 		type Item = &'a str;
 
 		fn next(&mut self) -> Option<Self::Item> {
-			if self.idx >= self.on.len() {
+			if self.on.is_empty() {
 				return None;
 			}
-			let rest = &self.on[self.idx..];
-			if let Some((chr, after)) = rest.split_at_checked(1)
-				&& let "\"" | "'" = chr
-			{
+			if let Some((chr @ ("\"" | "'"), after)) = self.on.split_at_checked(1) {
 				let idx = after
 					.match_indices(chr)
 					.find_map(|(idx, _)| {
@@ -466,16 +495,12 @@ pub mod utilities {
 						(last % 2 == 0).then_some(idx)
 					})
 					.unwrap();
-				self.idx += idx + 2;
-				{
-					let rest = &self.on[self.idx..];
-					self.idx += rest.find(|chr| chr != ' ').unwrap_or(rest.len());
-				}
+				self.on = self.on[idx + 2..].trim_start();
 				Some(&after[..idx])
 			} else {
-				let idx = rest.find(' ').unwrap_or(rest.len());
-				self.idx += idx + 1;
-				Some(&rest[..idx])
+				let (this, after) = self.on.split_once(' ').unwrap_or((self.on, ""));
+				self.on = after.trim_start();
+				Some(this)
 			}
 		}
 	}
